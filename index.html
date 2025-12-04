@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Pronunciation Lab — Global Success Grade 5 (Enhanced)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#eef6ff; --card:#fff; --accent:#1366ff; --muted:#6b7280;
+  }
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:var(--bg);color:#0f172a}
+  .wrap{max-width:980px;margin:20px auto;padding:20px}
+  header{background:linear-gradient(90deg,#ffffff,#eef6ff);padding:18px;border-radius:12px}
+  h1{margin:0;font-size:20px}
+  .card{background:var(--card);border-radius:12px;padding:14px;margin-top:16px;box-shadow:0 6px 18px rgba(11,40,100,0.06)}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  select,input,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid #ebf3ff;font-size:15px}
+  button{background:var(--accent);color:white;padding:10px 14px;border-radius:8px;border:none;cursor:pointer}
+  button.secondary{background:#eef2ff;color:var(--accent)}
+  .muted{color:var(--muted);font-size:13px}
+  .flex{display:flex;gap:8px;align-items:center}
+  .score{font-weight:700;font-size:18px;color:#0b57d6}
+  #leaderboard{background:#f7fbff;padding:10px;border-radius:8px}
+  @media (max-width:640px){ .row{flex-direction:column} }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="card">
+      <h1>English Pronunciation Lab — Global Success Grade 5</h1>
+      <div class="muted">Mode: Browser-only (safe) or OpenAI via serverless proxy (secure).</div>
+    </header>
+
+    <!-- Setup -->
+    <section class="card" id="setup">
+      <label><strong>Mode</strong></label>
+      <div class="row">
+        <select id="modeSelect">
+          <option value="browser">Browser-only (SpeechSynthesis + local scoring)</option>
+          <option value="server">Serverless (OpenAI Whisper + GPT scoring)</option>
+        </select>
+        <input id="proxyUrl" placeholder="Proxy URL (e.g. https://your-site.netlify.app/.netlify/functions/whisper)" />
+      </div>
+      <div class="muted" style="margin-top:8px">
+        <strong>Security note:</strong> Do not put your OpenAI API key in client files. Use proxy server functions (Netlify/Vercel).
+      </div>
+    </section>
+
+    <!-- Unit & Sentence -->
+    <section class="card">
+      <label><strong>Choose Unit / Sample sentence</strong></label>
+      <div class="row">
+        <select id="unitSelect"></select>
+        <select id="sentenceSelect"></select>
+      </div>
+      <div style="margin-top:10px" class="flex">
+        <button id="playBtn">▶️ Play model sentence</button>
+        <button id="newBtn" class="secondary">↺ New random sentence</button>
+      </div>
+    </section>
+
+    <!-- Record -->
+    <section class="card">
+      <label><strong>Recording</strong></label>
+      <div class="flex">
+        <button id="startRec">🎤 Start Recording</button>
+        <button id="stopRec" disabled>⏹ Stop</button>
+        <button id="transcribeBtn" class="secondary">⤴️ Transcribe (proxy)</button>
+        <button id="exportCSV" class="secondary">⬇ Export CSV</button>
+      </div>
+      <div style="margin-top:12px" class="row">
+        <div style="flex:1">
+          <label class="muted">Recorded text</label>
+          <textarea id="transcript" readonly rows="3" placeholder="Recorded / transcribed text..."></textarea>
+        </div>
+        <div style="width:260px">
+          <label class="muted">Feedback & Score</label>
+          <div id="feedback" style="min-height:80px;padding:8px;border-radius:8px;border:1px solid #eef6ff;background:#fff"></div>
+        </div>
+      </div>
+      <div style="margin-top:10px">
+        <div class="score" id="scoreDisplay">Score: —</div>
+        <div id="log" class="muted" style="margin-top:6px">System log will appear here.</div>
+      </div>
+    </section>
+
+    <!-- Teacher / Custom -->
+    <section class="card">
+      <label><strong>Teacher: add custom sentences (one per line)</strong></label>
+      <textarea id="customSentences" rows="3" placeholder="Enter new sentences..."></textarea>
+      <div class="flex" style="margin-top:8px">
+        <button id="saveCustom">Save to selected unit</button>
+        <button id="clearLog" class="secondary">Clear log</button>
+      </div>
+    </section>
+
+    <!-- Competition -->
+    <section class="card">
+      <label><strong>Class Competition</strong></label>
+      <div class="row">
+        <input id="studentName" placeholder="Student name" />
+        <button id="saveScore">🏆 Save Score</button>
+      </div>
+      <div style="margin-top:12px" id="leaderboard"></div>
+      <div class="muted" style="margin-top:8px">Leaderboard syncs across tabs in same browser (BroadcastChannel).</div>
+    </section>
+
+  </div>
+
+<script>
+/* ---------------- Demo curriculum (Global Success 5) ------------- */
+const curriculum = {
+  "Unit 1": ["Hello! How are you?", "What's your name?", "I like to read books."],
+  "Unit 2": ["Can you help me, please?", "Where is the library?", "I have a pencil and a ruler."],
+  "Unit 3": ["He goes to school by bus.", "They are playing football.", "We have a test tomorrow."],
+  "Unit 4": ["My favorite subject is English.", "She can sing very well.", "I want to be a doctor."],
+  "Unit 5": ["Global success begins with practice.", "I often study English after school.", "Please open your books to page five."]
+};
+
+/* ---------------- UI refs ---------------- */
+const unitSelect = document.getElementById('unitSelect');
+const sentenceSelect = document.getElementById('sentenceSelect');
+const playBtn = document.getElementById('playBtn');
+const newBtn = document.getElementById('newBtn');
+const startRec = document.getElementById('startRec');
+const stopRec = document.getElementById('stopRec');
+const transcribeBtn = document.getElementById('transcribeBtn');
+const transcriptEl = document.getElementById('transcript');
+const feedbackEl = document.getElementById('feedback');
+const scoreDisplay = document.getElementById('scoreDisplay');
+const logEl = document.getElementById('log');
+const saveCustom = document.getElementById('saveCustom');
+const customSentences = document.getElementById('customSentences');
+const clearLog = document.getElementById('clearLog');
+const modeSelect = document.getElementById('modeSelect');
+const proxyUrl = document.getElementById('proxyUrl');
+const studentName = document.getElementById('studentName');
+const saveScoreBtn = document.getElementById('saveScore');
+const leaderboardEl = document.getElementById('leaderboard');
+const exportCSVBtn = document.getElementById('exportCSV');
+
+/* ---------------- helper log ---------------- */
+function appendLog(s){
+  logEl.textContent = new Date().toLocaleTimeString() + ' — ' + s + '\\n' + logEl.textContent;
+}
+
+/* ---------------- populate selects ---------------- */
+for(const u of Object.keys(curriculum)){
+  const o = document.createElement('option'); o.value = u; o.textContent = u; unitSelect.appendChild(o);
+}
+function rebuildSentences(){
+  sentenceSelect.innerHTML='';
+  const arr = curriculum[unitSelect.value] || [];
+  for(const s of arr){ const o=document.createElement('option'); o.value=s; o.textContent=s; sentenceSelect.appendChild(o); }
+}
+unitSelect.addEventListener('change', rebuildSentences);
+rebuildSentences();
+
+/* ---------------- TTS (model) ---------------- */
+function speak(text){
+  if(!('speechSynthesis' in window)){ appendLog('No TTS in this browser'); return; }
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'en-US'; u.rate = 0.95;
+  const voices = speechSynthesis.getVoices();
+  if(voices.length) u.voice = voices.find(v=>v.lang.startsWith('en')) || voices[0];
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+playBtn.addEventListener('click', ()=> speak(sentenceSelect.value));
+newBtn.addEventListener('click', ()=>{
+  const arr = curriculum[unitSelect.value]; sentenceSelect.value = arr[Math.floor(Math.random()*arr.length)];
+});
+
+/* ---------------- Recording ---------------- */
+let mediaStream = null, recorder = null, audioChunks = [];
+startRec.addEventListener('click', async ()=>{
+  try{
+    mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
+    recorder = new MediaRecorder(mediaStream);
+    audioChunks = [];
+    recorder.ondataavailable = e => audioChunks.push(e.data);
+    recorder.onstart = ()=>{ startRec.disabled=true; stopRec.disabled=false; appendLog('Recording started'); }
+    recorder.onstop = ()=>{ startRec.disabled=false; stopRec.disabled=true; appendLog('Recording stopped'); };
+    recorder.start();
+  }catch(e){ alert('Mic access denied or unavailable: '+e.message); appendLog('Mic error: '+e.message); }
+});
+stopRec.addEventListener('click', ()=>{
+  if(recorder && recorder.state !== 'inactive') recorder.stop();
+  // stop tracks
+  if(mediaStream){ mediaStream.getTracks().forEach(t=>t.stop()); mediaStream=null; }
+});
+
+/* ---------------- Simple scoring local (fallback) ------------- */
+function levenshtein(a,b){
+  a=a.toLowerCase(); b=b.toLowerCase();
+  const m=a.length,n=b.length; if(m==0) return n; if(n==0) return m;
+  const dp = Array.from({length:m+1},()=>Array(n+1).fill(0));
+  for(let i=0;i<=m;i++) dp[i][0]=i; for(let j=0;j<=n;j++) dp[0][j]=j;
+  for(let i=1;i<=m;i++) for(let j=1;j<=n;j++){
+    const cost = a[i-1]===b[j-1]?0:1;
+    dp[i][j]=Math.min(dp[i-1][j]+1, dp[i][j-1]+1, dp[i-1][j-1]+cost);
+  }
+  return dp[m][n];
+}
+function scoreMatch(expected, actual){
+  const dist = levenshtein(expected.replace(/[^a-zA-Z ]/g,'').trim(), actual.replace(/[^a-zA-Z ]/g,'').trim());
+  const maxLen = Math.max(expected.length, actual.length, 1);
+  const score = Math.max(0, Math.round((1 - dist/maxLen)*100));
+  return {score,dist};
+}
+
+/* ---------------- Transcribe (via proxy to Whisper) ------------ */
+transcribeBtn.addEventListener('click', async ()=>{
+  if(audioChunks.length===0) return alert('No recorded audio — please record first.');
+  const blob = new Blob(audioChunks,{type:'audio/webm'});
+  const mode = modeSelect.value;
+  if(mode === 'browser'){
+    appendLog('Browser-mode selected: cannot do accurate offline transcription. Use server mode for Whisper.');
+    transcriptEl.value = '[Browser mode: no transcription]';
+    return;
+  }
+  const proxy = proxyUrl.value.trim();
+  if(!proxy) return alert('Please paste your proxy URL (Netlify/Vercel function).');
+  appendLog('Uploading audio to proxy: ' + proxy);
+  const fd = new FormData(); fd.append('file', blob, 'speech.webm'); fd.append('expected', sentenceSelect.value);
+  try{
+    const resp = await fetch(proxy, { method:'POST', body: fd });
+    if(!resp.ok){ const t=await resp.text(); appendLog('Proxy error: '+t); return alert('Proxy returned error: '+resp.status); }
+    const json = await resp.json();
+    appendLog('Transcription returned');
+    transcriptEl.value = json.transcript || '';
+    // scoring: if proxy returns phoneme-level or GPT scoring use it, else do local score
+    if(json.score !== undefined){
+      scoreDisplay.textContent = 'Score: ' + json.score + ' / 100';
+      feedbackEl.innerHTML = (json.feedback || '');
+    } else {
+      const {score,dist} = scoreMatch(sentenceSelect.value, json.transcript || '');
+      scoreDisplay.textContent = 'Score: ' + score + ' / 100';
+      feedbackEl.innerHTML = '<strong>Heard:</strong> ' + (json.transcript || '') + '<br><strong>Distance:</strong> ' + dist + '<br><em>Tips: slow down, stress vowels</em>';
+    }
+  }catch(err){ appendLog('Proxy call failed: '+err.message); alert('Proxy call failed: '+err.message); }
+});
+
+/* ---------------- Save custom sentences ---------------- */
+saveCustom.addEventListener('click', ()=>{
+  const text = customSentences.value.split('\\n').map(s=>s.trim()).filter(Boolean);
+  if(text.length===0) return alert('No sentences to save');
+  const unit = unitSelect.value || Object.keys(curriculum)[0];
+  curriculum[unit] = (curriculum[unit] || []).concat(text);
+  rebuildSentences();
+  customSentences.value='';
+  appendLog('Saved ' + text.length + ' sentences to ' + unit);
+});
+
+/* ---------------- Clear log ---------------- */
+clearLog.addEventListener('click', ()=>{ logEl.textContent=''; appendLog('Log cleared'); });
+
+/* ---------------- Leaderboard (localStorage + BroadcastChannel) ---------------- */
+const CHANNEL_NAME = 'pronunciation_leaderboard_v1';
+const bc = ('BroadcastChannel' in window) ? new BroadcastChannel(CHANNEL_NAME) : null;
+
+function loadLeaderboard(){
+  const arr = JSON.parse(localStorage.getItem('leaderboard') || '[]');
+  renderBoard(arr);
+}
+function renderBoard(arr){
+  if(arr.length===0){ leaderboardEl.innerHTML = '<div class="muted">No scores yet</div>'; return; }
+  leaderboardEl.innerHTML = '<div id="boardList"></div>';
+  const list = document.getElementById('boardList');
+  list.innerHTML = arr.map(s=>`<div style="padding:6px;border-bottom:1px solid #eef6ff"><b>${s.name}</b> — ${s.score} <span class="muted" style="float:right">${new Date(s.time).toLocaleString()}</span></div>`).join('');
+}
+function saveScoreLocal(name,score){
+  let arr = JSON.parse(localStorage.getItem('leaderboard') || '[]');
+  arr.push({name,score,time:Date.now()});
+  arr = arr.sort((a,b)=>b.score-a.score).slice(0,50);
+  localStorage.setItem('leaderboard', JSON.stringify(arr));
+  if(bc) bc.postMessage({type:'leaderboard-update', data:arr});
+  renderBoard(arr);
+}
+saveScoreBtn.addEventListener('click', ()=>{
+  const name = studentName.value.trim();
+  const s = scoreDisplay.textContent.match(/\\d+/);
+  if(!name || !s) return alert('Enter name and record & score first.');
+  const score = parseInt(s[0]);
+  saveScoreLocal(name,score);
+});
+if(bc) bc.onmessage = (ev)=>{ if(ev.data?.type==='leaderboard-update') renderBoard(ev.data.data); }
+loadLeaderboard();
+
+/* ---------------- Export CSV ---------------- */
+exportCSVBtn.addEventListener('click', ()=>{
+  const arr = JSON.parse(localStorage.getItem('leaderboard') || '[]');
+  if(arr.length===0) return alert('No scores to export');
+  const csv = ['Name,Score,Time'].concat(arr.map(r=>`${escapeCsv(r.name)},${r.score},${new Date(r.time).toLocaleString()}`)).join('\\n');
+  const blob = new Blob([csv],{type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'leaderboard.csv'; a.click(); URL.revokeObjectURL(url);
+});
+function escapeCsv(s){ return '\"'+(s+'').replace(/\"/g,'\"\"')+'\"'; }
+
+/* ---------------- init ---------------- */
+appendLog('App ready — choose unit and sentence.');
+
+/* ---------------- Optional: auto play first sample ---------------- */
+sentenceSelect.value = (curriculum[unitSelect.value] || [])[0] || '';
+</script>
+</body>
+</html>
